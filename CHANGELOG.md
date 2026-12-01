@@ -20,6 +20,10 @@
 
 ## ✨ What's Changed ✨
 
+### Ads Client
+
+- `ads_client.build_cache_error` now records in-memory database failures under a new `database_memory_error` label instead of `database_error`, so a disk database that failed and fell back to memory can be told apart from a client left with no database at all.
+
 ### Filter Adult
 
 - `import-site-list` now builds `adult_set.bin` from a text file with one base
