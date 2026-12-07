@@ -20,7 +20,7 @@ use crate::bytesize::ByteSize;
 use crate::clock::Clock;
 #[cfg(test)]
 use crate::clock::MockClock;
-use crate::telemetry;
+use crate::telemetry::ErrorEvent;
 use crate::IN_MEMORY_DB_PATH;
 
 use rusqlite::OpenFlags;
@@ -70,6 +70,17 @@ pub enum HttpCacheError {
         min_ttl: String,
         ttl: u64,
     },
+}
+
+impl From<&HttpCacheError> for ErrorEvent {
+    fn from(error: &HttpCacheError) -> Self {
+        match error {
+            HttpCacheError::Database(e) | HttpCacheError::DatabaseMemory(e) => e.into(),
+            HttpCacheError::EmptyDbPath
+            | HttpCacheError::InvalidMaxSize { .. }
+            | HttpCacheError::InvalidTtl { .. } => Self::unexpected("cache_config"),
+        }
+    }
 }
 
 pub struct HttpCache {
@@ -182,7 +193,7 @@ fn open_db(db_path: &Path) -> Result<LazyDb<HttpCacheConnectionInitializer>, Htt
     if db_path != memory {
         match open_connection(db_path) {
             Ok(db) => return Ok(db),
-            Err(e) => telemetry::record_build_cache_error(&HttpCacheError::from(e)),
+            Err(e) => ErrorEvent::from(&HttpCacheError::from(e)).record(None),
         }
     }
 
@@ -282,8 +293,6 @@ mod tests {
 
     #[test]
     fn test_unopenable_path_falls_back_to_memory_db() {
-        // The fallback records telemetry, so don't race the telemetry tests.
-        let _lock = crate::telemetry::test_lock();
         let cache = HttpCache::new(
             "this/is/a/test/bad/path",
             Duration::from_secs(60),

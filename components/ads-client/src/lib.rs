@@ -57,7 +57,7 @@ impl MozAdsClient {
     /// Deletes everything in the HTTP cache.
     #[handle_error(ComponentError)]
     pub fn clear_cache(&self) -> AdsClientApiResult<()> {
-        self.inner.clear_cache().map_err(ComponentError::ClearCache)
+        Operation::ClearCache.record(self.inner.clear_cache().map_err(ComponentError::ClearCache))
     }
 
     /// Records a click on an ad, from its `callbacks.click` URL.
@@ -109,12 +109,15 @@ impl MozAdsClient {
         reason: MozAdsReportReason,
         options: Option<MozAdsCallbackOptions>,
     ) -> AdsClientApiResult<()> {
-        let url = AdsClientUrl::parse(&report_url)
-            .map_err(|e| ComponentError::ReportAd(CallbackRequestError::InvalidUrl(e).into()))?;
         let ohttp = options.is_some_and(|o| o.ohttp);
-        self.inner
-            .report_ad(url, reason.into(), ohttp)
-            .map_err(ComponentError::ReportAd)
+        let result = AdsClientUrl::parse(&report_url)
+            .map_err(|e| ComponentError::ReportAd(CallbackRequestError::InvalidUrl(e).into()))
+            .and_then(|url| {
+                self.inner
+                    .report_ad(url, reason.into(), ohttp)
+                    .map_err(ComponentError::ReportAd)
+            });
+        Operation::ReportAd.record(result)
     }
 
     /// Requests one image ad per placement. The result is keyed by

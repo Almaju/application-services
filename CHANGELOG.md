@@ -24,7 +24,9 @@
 
 ### Ads-Client
 
-- New metrics recorded directly from Rust through metrics-support, with glean-sym on Android and iOS and Firefox-on-Glean on Desktop: success rates for ad requests, clicks and impressions, a cache hit rate for cache-first requests, and request durations with and without OHTTP. The existing metrics are unchanged and still go through `MozAdsTelemetry`.
+- New metrics recorded directly from Rust through metrics-support, with glean-sym on Android and iOS and Firefox-on-Glean on Desktop: success rates for ad requests, clicks and impressions, a cache hit rate for cache-first requests, and request durations with and without OHTTP.
+- Errors are recorded from Rust as `expected_error` and `unexpected_error` events. They replace the labeled `build_cache_error`, `client_error`, `client_operation_total`, `deserialization_error` and `http_cache_outcome` metrics, which are no longer recorded.
+- `MozAdsTelemetry`, `MozAdsClientBuilder.telemetry()` and Android's `AdsClientTelemetry` are deprecated and no longer called. Apps can drop their `.telemetry(...)` call; these will be removed afterwards.
 
 ### Autofill
 

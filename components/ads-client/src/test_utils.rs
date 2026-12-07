@@ -20,7 +20,7 @@ use crate::mars::{
     ad_request::{AdContentCategory, AdPlacementRequest, IABContentTaxonomy},
     ad_response::AdResponse,
 };
-use crate::{MozAdsTelemetry, IN_MEMORY_DB_PATH};
+use crate::IN_MEMORY_DB_PATH;
 
 pub const TEST_CONTEXT_ID: &str = "00000000-0000-4000-8000-000000000001";
 
@@ -36,16 +36,6 @@ pub fn memory_http_cache() -> HttpCache {
 #[cfg(feature = "stateful")]
 pub fn memory_ads_store() -> AdsStore {
     AdsStore::new(IN_MEMORY_DB_PATH, ByteSize::mib(1)).expect("a memory store should open")
-}
-
-pub struct NoopMozAdsTelemetry;
-
-impl MozAdsTelemetry for NoopMozAdsTelemetry {
-    fn record_build_cache_error(&self, _label: String, _value: String) {}
-    fn record_client_error(&self, _label: String, _value: String) {}
-    fn record_client_operation_total(&self, _label: String) {}
-    fn record_deserialization_error(&self, _label: String, _value: String) {}
-    fn record_http_cache_outcome(&self, _label: String, _value: String) {}
 }
 
 #[cfg(feature = "stateful")]

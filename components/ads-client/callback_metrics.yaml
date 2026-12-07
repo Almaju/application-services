@@ -2,10 +2,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-# The metrics the apps record through their `MozAdsTelemetry` callbacks. Only
-# the Kotlin and Swift codegen reads this file: glean-sym has no labeled
-# metrics, so these cannot be recorded from Rust with the ones in
-# `metrics.yaml`.
+# The metrics the deprecated `MozAdsTelemetry` callbacks record, so that the
+# Kotlin and Swift implementations still compile. The client no longer calls
+# them: it records the metrics in `metrics.yaml` itself. Delete this file with
+# the callbacks.
 
 ---
 $schema: moz://mozilla.org/schemas/glean/metrics/2-0-0

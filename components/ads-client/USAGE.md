@@ -40,7 +40,7 @@ Every setting is optional:
 | ------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `environment` | Which MARS environment to talk to. Defaults to Prod, and outside a dev build it can only ever be Prod.                |                                        |
 | `cacheConfig` | Where and how much to cache. Without it, nothing is cached.                                                           | [Cache responses](#5-cache-responses)  |
-| `telemetry`   | Where the client's metrics go. Without it, none are recorded.                                                         | [Record telemetry](#6-record-telemetry) |
+| `telemetry`   | Deprecated and ignored: the client records its metrics itself.                                                        | [Record telemetry](#6-record-telemetry) |
 | `userAgent`   | The browser's user agent, used by OHTTP requests when the preflight returns none.                                     | [Keep requests private](#4-keep-requests-private-with-ohttp) |
 
 <details>
@@ -764,7 +764,7 @@ Entries leave the cache three ways:
 
 ## 6. Record telemetry
 
-To get the client's metrics, give the builder an implementation of `MozAdsTelemetry` that forwards each call to your telemetry system. Telemetry is process-wide and meant to be set up once: building a client with a telemetry instance makes it the destination for metrics from every client in the process, replacing any instance installed before it. It is dropped when any client shuts down. Until an instance is installed, no metrics are recorded.
+Deprecated: the client records its metrics itself, straight from Rust, and never calls `MozAdsTelemetry`. `telemetry()` drops an instance right away. Both will be removed once apps stop passing one.
 
 ```kotlin
 import mozilla.appservices.adsclient.MozAdsTelemetry
