@@ -13,7 +13,7 @@ use crate::bytesize::ByteSize;
 use crate::http_cache::{HttpCache, HttpCacheError};
 use crate::mars::{Environment, MARSClient};
 use crate::non_empty_string::NonEmptyString;
-use crate::telemetry;
+use crate::telemetry::ErrorEvent;
 use crate::IN_MEMORY_DB_PATH;
 
 const DEFAULT_CACHE_DB_PATH: &str = IN_MEMORY_DB_PATH;
@@ -42,17 +42,17 @@ pub(crate) struct AdsClientBuilder {
 impl AdsClientBuilder {
     /// # Telemetry
     ///
-    /// Records each invalid setting, and each database that fails to open, in
-    /// `ads_client.build_cache_error`.
+    /// Records each invalid setting, and each database that fails to open, as
+    /// an error event.
     pub(crate) fn build(&self) -> AdsClient {
         let (db_path, default_ttl, max_size) = self.http_cache_settings();
         let http_cache = HttpCache::new(db_path, default_ttl, max_size)
-            .inspect_err(telemetry::record_build_cache_error)
+            .inspect_err(|e| ErrorEvent::from(e).record(None))
             .ok();
 
         #[cfg(feature = "stateful")]
         let ads_store = AdsStore::new(self.ads_store_db_path(), DEFAULT_STORE_MAX_SIZE)
-            .inspect_err(telemetry::record_ads_store_error)
+            .inspect_err(|e| ErrorEvent::from(e).record(None))
             .ok();
 
         let client = MARSClient::new(
@@ -100,13 +100,13 @@ impl AdsClientBuilder {
 
     /// # Telemetry
     ///
-    /// Records a blank path in `ads_client.build_cache_error`.
+    /// Records a blank path as an error event.
     #[cfg(feature = "stateful")]
     fn ads_store_db_path(&self) -> String {
         match &self.store_db_path {
             Some(db_path) if !db_path.trim().is_empty() => db_path.clone(),
             Some(_) => {
-                telemetry::record_ads_store_error(&AdsStoreError::EmptyDbPath);
+                ErrorEvent::from(&AdsStoreError::EmptyDbPath).record(None);
                 DEFAULT_STORE_DB_PATH.to_string()
             }
             None => DEFAULT_STORE_DB_PATH.to_string(),
@@ -115,12 +115,12 @@ impl AdsClientBuilder {
 
     /// # Telemetry
     ///
-    /// Records each invalid setting in `ads_client.build_cache_error`.
+    /// Records each invalid setting as an error event.
     fn http_cache_settings(&self) -> (String, Duration, ByteSize) {
         let db_path = match &self.cache_db_path {
             Some(db_path) if !db_path.trim().is_empty() => db_path.clone(),
             Some(_) => {
-                telemetry::record_build_cache_error(&HttpCacheError::EmptyDbPath);
+                ErrorEvent::from(&HttpCacheError::EmptyDbPath).record(None);
                 DEFAULT_CACHE_DB_PATH.to_string()
             }
             None => DEFAULT_CACHE_DB_PATH.to_string(),
@@ -128,11 +128,12 @@ impl AdsClientBuilder {
         let default_ttl = match self.cache_default_ttl {
             Some(ttl) if CACHE_TTLS.contains(&ttl) => ttl,
             Some(ttl) => {
-                telemetry::record_build_cache_error(&HttpCacheError::InvalidTtl {
+                ErrorEvent::from(&HttpCacheError::InvalidTtl {
                     max_ttl: format!("{} seconds", CACHE_TTLS.end().as_secs()),
                     min_ttl: format!("{} seconds", CACHE_TTLS.start().as_secs()),
                     ttl: ttl.as_secs(),
-                });
+                })
+                .record(None);
                 DEFAULT_CACHE_TTL
             }
             None => DEFAULT_CACHE_TTL,
@@ -140,11 +141,12 @@ impl AdsClientBuilder {
         let max_size = match self.cache_max_size {
             Some(max_size) if CACHE_MAX_SIZES.contains(&max_size) => max_size,
             Some(max_size) => {
-                telemetry::record_build_cache_error(&HttpCacheError::InvalidMaxSize {
+                ErrorEvent::from(&HttpCacheError::InvalidMaxSize {
                     max_size: CACHE_MAX_SIZES.end().to_string(),
                     min_size: CACHE_MAX_SIZES.start().to_string(),
                     size_bytes: max_size.as_u64(),
-                });
+                })
+                .record(None);
                 DEFAULT_CACHE_MAX_SIZE
             }
             None => DEFAULT_CACHE_MAX_SIZE,
@@ -200,8 +202,6 @@ mod tests {
 
     #[test]
     fn test_invalid_cache_setting_falls_back_to_its_default_only() {
-        // An invalid setting is recorded, so don't race the telemetry tests.
-        let _lock = telemetry::test_lock();
         for ttl in [Duration::ZERO, Duration::from_secs(8 * 24 * 60 * 60)] {
             let (db_path, default_ttl, max_size) = http_cache_settings(ttl, ByteSize::mib(20));
             assert_eq!(db_path, "ads_cache.sqlite");
@@ -223,8 +223,6 @@ mod tests {
     #[cfg(feature = "stateful")]
     #[test]
     fn test_blank_store_path_falls_back_to_memory() {
-        // A blank path is recorded, so don't race the telemetry tests.
-        let _lock = telemetry::test_lock();
         let db_path = AdsClientBuilder::default()
             .store_db_path(" ".to_string())
             .ads_store_db_path();

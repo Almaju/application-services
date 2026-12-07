@@ -33,6 +33,27 @@ ads_client:
     notification_emails: *emails
     expires: never
 
+  expected_error:
+    type: event
+    description: >
+      An error that a healthy device, network and server can still produce,
+      such as a timeout or a 5xx response.
+    extra_keys:
+      operation:
+        type: string
+        description: The public method that failed, if the error failed one.
+      kind:
+        type: string
+        description: What went wrong, such as `timeout`.
+      code:
+        type: string
+        description: The HTTP status, network error code or SQLite code, if any.
+    data_sensitivity: [technical, interaction]
+    bugs: *bugs
+    data_reviews: *data_reviews
+    notification_emails: *emails
+    expires: never
+
   impression_success_rate:
     type: rate
     description: >
@@ -70,6 +91,32 @@ ads_client:
     description: >
       Ad requests that succeeded, out of all ad requests.
     data_sensitivity: [technical, interaction]
+    bugs: *bugs
+    data_reviews: *data_reviews
+    notification_emails: *emails
+    expires: never
+
+  unexpected_error:
+    type: event
+    description: >
+      An error that points to a bug or a broken contract, such as a response
+      that does not deserialize or an SQL error.
+    extra_keys:
+      operation:
+        type: string
+        description: The public method that failed, if the error failed one.
+      kind:
+        type: string
+        description: What went wrong, such as `invalid_response`.
+      code:
+        type: string
+        description: The HTTP status or SQLite code, if any.
+      detail:
+        type: string
+        description: >
+          More about the error, without values from the user or the server,
+          such as the category of a JSON error.
+    data_sensitivity: [technical]
     bugs: *bugs
     data_reviews: *data_reviews
     notification_emails: *emails

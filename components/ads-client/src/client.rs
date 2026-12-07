@@ -11,7 +11,6 @@ use crate::mars::ad_request::{AdPlacementRequest, AdRequestFlags, AdRequestRelev
 use crate::mars::ad_response::AdResponse;
 use crate::mars::error::{RecordClickError, RecordImpressionError, ReportAdError};
 use crate::mars::{MARSClient, ReportReason};
-use crate::telemetry::{self, ClientOperation};
 use context_id::{ContextIDComponent, DefaultContextIdCallback};
 use error::RequestAdsError;
 use sql_support::open_database;
@@ -165,7 +164,6 @@ impl AdsClientInner {
             Box::new(DefaultContextIdCallback),
         );
 
-        telemetry::record_client_operation(ClientOperation::New);
         Self {
             #[cfg(feature = "stateful")]
             ads_store: Arc::new(ads_store),
@@ -189,14 +187,7 @@ impl AdsClientInner {
         // if let Some(request_hash) = RequestHash::pop_from_url(&mut click_url) {
         //     let _ = self.client.invalidate_cache_by_hash(&request_hash);
         // }
-        self.client
-            .record_click(click_url, ohttp)
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::RecordClick, e);
-            })
-            .inspect(|_| {
-                telemetry::record_client_operation(ClientOperation::RecordClick);
-            })
+        self.client.record_click(click_url, ohttp)
     }
 
     pub(crate) fn record_impression(
@@ -233,14 +224,7 @@ impl AdsClientInner {
             impression_url
         };
 
-        self.client
-            .record_impression(impression_url, ohttp)
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::RecordImpression, e);
-            })
-            .inspect(|_| {
-                telemetry::record_client_operation(ClientOperation::RecordImpression);
-            })
+        self.client.record_impression(impression_url, ohttp)
     }
 
     pub(crate) fn report_ad(
@@ -249,14 +233,7 @@ impl AdsClientInner {
         reason: ReportReason,
         ohttp: bool,
     ) -> Result<(), ReportAdError> {
-        self.client
-            .report_ad(report_url, reason, ohttp)
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::ReportAd, e);
-            })
-            .inspect(|_| {
-                telemetry::record_client_operation(ClientOperation::ReportAd);
-            })
+        self.client.report_ad(report_url, reason, ohttp)
     }
 
     // relevance is not implemented for image ads, using an empty HashMap.
@@ -268,19 +245,14 @@ impl AdsClientInner {
         ohttp: bool,
         blocks: Vec<String>,
     ) -> Result<HashMap<String, AdImage>, RequestAdsError> {
-        let response = self
-            .request_ads(
-                ad_placement_requests,
-                flags,
-                options,
-                ohttp,
-                blocks,
-                AdRequestRelevance::default(),
-            )
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::RequestAds, e);
-            })?;
-        telemetry::record_client_operation(ClientOperation::RequestAds);
+        let response = self.request_ads(
+            ad_placement_requests,
+            flags,
+            options,
+            ohttp,
+            blocks,
+            AdRequestRelevance::default(),
+        )?;
         Ok(response.take_first::<AdImage>())
     }
 
@@ -301,14 +273,7 @@ impl AdsClientInner {
             blocks,
             AdRequestRelevance::default(),
         );
-        result
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::RequestAds, e);
-            })
-            .map(|response| {
-                telemetry::record_client_operation(ClientOperation::RequestAds);
-                response.into_kind::<AdSpoc>()
-            })
+        result.map(|response| response.into_kind::<AdSpoc>())
     }
 
     // Sometimes, spoc array requests can return multiple types of ads for specific placements.
@@ -331,14 +296,7 @@ impl AdsClientInner {
             blocks,
             AdRequestRelevance::default(),
         );
-        result
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::RequestAds, e);
-            })
-            .map(|response| {
-                telemetry::record_client_operation(ClientOperation::RequestAds);
-                response.into_kind::<AdImageOrSpoc>()
-            })
+        result.map(|response| response.into_kind::<AdImageOrSpoc>())
     }
 
     pub(crate) fn request_tile_ads(
@@ -358,19 +316,10 @@ impl AdsClientInner {
             blocks,
             relevance,
         );
-        result
-            .inspect_err(|e| {
-                telemetry::record_client_error(ClientOperation::RequestAds, e);
-            })
-            .map(|response| {
-                telemetry::record_client_operation(ClientOperation::RequestAds);
-                response.take_first::<AdTile>()
-            })
+        result.map(|response| response.take_first::<AdTile>())
     }
 
     pub(crate) fn shutdown(&self) {
-        telemetry::uninstall();
-
         #[cfg(feature = "stateful")]
         if let Some(ads_store) = self.ads_store.as_ref() {
             ads_store.shutdown_db();

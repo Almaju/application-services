@@ -9,7 +9,8 @@ use crate::{
     ads::PlacementId,
     ads_store::{connection_initializer::AdsStoreConnectionInitializer, store::AdsStoreHolder},
     bytesize::ByteSize,
-    telemetry, IN_MEMORY_DB_PATH,
+    telemetry::ErrorEvent,
+    IN_MEMORY_DB_PATH,
 };
 use rusqlite::OpenFlags;
 use sql_support::{open_database, LazyDb};
@@ -24,6 +25,15 @@ pub enum AdsStoreError {
     DatabaseMemory(open_database::Error),
     #[error("Database path cannot be empty")]
     EmptyDbPath,
+}
+
+impl From<&AdsStoreError> for ErrorEvent {
+    fn from(error: &AdsStoreError) -> Self {
+        match error {
+            AdsStoreError::Database(e) | AdsStoreError::DatabaseMemory(e) => e.into(),
+            AdsStoreError::EmptyDbPath => Self::unexpected("cache_config"),
+        }
+    }
 }
 
 pub struct AdsStore {
@@ -72,7 +82,7 @@ fn open_db(db_path: &Path) -> Result<LazyDb<AdsStoreConnectionInitializer>, AdsS
     if db_path != memory {
         match open_connection(db_path) {
             Ok(db) => return Ok(db),
-            Err(e) => telemetry::record_ads_store_error(&AdsStoreError::from(e)),
+            Err(e) => ErrorEvent::from(&AdsStoreError::from(e)).record(None),
         }
     }
 
@@ -101,8 +111,6 @@ mod tests {
 
     #[test]
     fn test_unopenable_path_falls_back_to_memory_db() {
-        // The fallback records telemetry, so don't race the telemetry tests.
-        let _lock = crate::telemetry::test_lock();
         let store = AdsStore::new("this/is/a/test/bad/path", ByteSize::mib(1)).unwrap();
         assert!(store.is_memory().unwrap());
     }
