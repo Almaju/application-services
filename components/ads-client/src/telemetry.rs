@@ -18,12 +18,20 @@
 //! glean-sym means swapping that backend for one that talks to the generated
 //! metrics, and none of the recording sites have to change.
 //!
+//! The success rates and request durations already skip the callback: they
+//! are recorded through the bindings metrics-support generates from
+//! `metrics.yaml`, with glean-sym on Android and iOS and Firefox-on-Glean on
+//! Desktop. The labeled metrics stay on the callback, since glean-sym has no
+//! labeled metric types.
+//!
 //! Every function here is infallible and silent by design. Telemetry must never
 //! change the outcome of the operation it is describing.
 //!
 //! [`glean-sym`]: https://github.com/mozilla/glean/tree/main/glean-core/glean-sym
 
 use std::fmt::Display;
+
+use metrics_support::ads_client;
 
 use crate::http_cache::{CacheOutcome, HttpCacheError};
 
@@ -231,6 +239,63 @@ pub fn record_invalid_ad_item(error: &impl Display) {
         DeserializationErrorLabel::InvalidAdItem.as_str(),
         error.to_string(),
     );
+}
+
+/// A public method of the client whose outcome a success rate counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    RecordClick,
+    RecordImpression,
+    RequestImageAds,
+    RequestSpocAds,
+    RequestSpocOrImageAds,
+    RequestTileAds,
+}
+
+impl Operation {
+    /// Counts the outcome of this method in its success rate, and passes it on.
+    pub(crate) fn record<T, E>(self, result: Result<T, E>) -> Result<T, E> {
+        let rate = match self {
+            Self::RecordClick => &ads_client::click_success_rate,
+            Self::RecordImpression => &ads_client::impression_success_rate,
+            Self::RequestImageAds
+            | Self::RequestSpocAds
+            | Self::RequestSpocOrImageAds
+            | Self::RequestTileAds => &ads_client::request_success_rate,
+        };
+        rate.add_to_denominator(1);
+        if result.is_ok() {
+            rate.add_to_numerator(1);
+        }
+        result
+    }
+
+    /// Runs this ad request, recording how long the caller waited and its
+    /// outcome.
+    pub(crate) fn time_ad_request<T, E>(
+        self,
+        ohttp: bool,
+        request: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let duration = if ohttp {
+            &ads_client::request_duration_ohttp
+        } else {
+            &ads_client::request_duration_direct
+        };
+        let timer = duration.start();
+        let result = request();
+        duration.stop_and_accumulate(timer);
+        self.record(result)
+    }
+}
+
+// By design: a free function, so recording a metric is one call from anywhere.
+/// Records whether a cache-first MARS request was answered from the HTTP cache.
+pub fn record_cache_hit(hit: bool) {
+    ads_client::cache_hit_rate.add_to_denominator(1);
+    if hit {
+        ads_client::cache_hit_rate.add_to_numerator(1);
+    }
 }
 
 #[cfg(test)]
