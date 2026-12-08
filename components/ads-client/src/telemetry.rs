@@ -10,13 +10,13 @@
 //! `tracing` macro. Nothing has to be threaded through the clients, stores or
 //! transports.
 //!
-//! This is the same API the crate will expose once metrics are recorded
-//! straight from Rust through [`glean-sym`]. Until then, the backend forwards
-//! to the [`Telemetry`] implementation the FFI layer installs, which wraps the
+//! Each function records on two paths. The metrics in `metrics.yaml` go to the
+//! [`Telemetry`] implementation the FFI layer installs, which wraps the
 //! callback the consumer hands to `MozAdsClientBuilder::telemetry()`; see
-//! `telemetry/backend.rs`. Moving to
-//! glean-sym means swapping that backend for one that talks to the generated
-//! metrics, and none of the recording sites have to change.
+//! `telemetry/backend.rs`. The metrics in `rust_metrics.yaml` are recorded
+//! straight from Rust through metrics-support: [`glean-sym`] on Android and
+//! iOS, Firefox-on-Glean on Desktop. The callback and its metrics go once the
+//! apps stop passing one.
 //!
 //! Every function here is infallible and silent by design. Telemetry must never
 //! change the outcome of the operation it is describing.
@@ -24,15 +24,21 @@
 //! [`glean-sym`]: https://github.com/mozilla/glean/tree/main/glean-core/glean-sym
 
 use std::fmt::Display;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use metrics_support::ads_client;
 
 use crate::http_cache::{CacheOutcome, HttpCacheError};
 
 mod backend;
+mod errors;
 
 #[cfg(test)]
 pub(crate) use backend::test_lock;
 pub use backend::Telemetry;
 pub(crate) use backend::{install, uninstall};
+pub(crate) use errors::{ErrorEvent, SkippedAd};
 
 /// A client operation, as labeled by `ads_client.client_operation_total` and
 /// `ads_client.client_error`.
@@ -46,6 +52,22 @@ pub enum ClientOperation {
 }
 
 impl ClientOperation {
+    /// Counts one call of this operation in its success rate, if it has one.
+    fn count_in_success_rate(self, succeeded: bool) {
+        let rate = match self {
+            Self::RecordClick => &ads_client::click_success_rate,
+            Self::RecordImpression => &ads_client::impression_success_rate,
+            Self::RequestAds => &ads_client::request_success_rate,
+            Self::New | Self::ReportAd => return,
+        };
+        glean(|| {
+            rate.add_to_denominator(1);
+            if succeeded {
+                rate.add_to_numerator(1);
+            }
+        });
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::New => "new",
@@ -133,14 +155,21 @@ impl HttpCacheOutcomeLabel {
 /// Records an attempted operation against `ads_client.client_operation_total`.
 pub fn record_client_operation(operation: ClientOperation) {
     backend::client_operation_total(operation.label());
+    operation.count_in_success_rate(true);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
 /// Records a failed operation against `ads_client.client_error`.
 ///
 /// Errors are recorded here even when they are also propagated to the consumer.
-pub fn record_client_error(operation: ClientOperation, error: &impl Display) {
+pub(crate) fn record_client_error<E>(operation: ClientOperation, error: &E)
+where
+    E: Display,
+    for<'e> &'e E: Into<ErrorEvent>,
+{
     backend::client_error(operation.label(), error.to_string());
+    operation.count_in_success_rate(false);
+    error.into().record(Some(operation.label()));
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
@@ -172,6 +201,7 @@ pub fn record_build_cache_error(error: &HttpCacheError) {
         | HttpCacheError::InvalidTtl { .. } => error.to_string(),
     };
     backend::build_cache_error(label.as_str(), value);
+    ErrorEvent::from(error).record(None);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
@@ -205,6 +235,7 @@ pub fn record_ads_store_error(error: &crate::ads_store::AdsStoreError) {
     };
 
     backend::build_cache_error(label.as_str(), value);
+    ErrorEvent::from(error).record(None);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
@@ -222,15 +253,69 @@ pub fn record_http_cache_outcome(outcome: &CacheOutcome) {
         CacheOutcome::TrimFailed(e) => (HttpCacheOutcomeLabel::TrimFailed, e.to_string()),
     };
     backend::http_cache_outcome(label.as_str(), value);
+    match outcome {
+        CacheOutcome::CleanupFailed(e)
+        | CacheOutcome::LookupFailed(e)
+        | CacheOutcome::StoreFailed(e)
+        | CacheOutcome::TrimFailed(e) => ErrorEvent::from(e).record(None),
+        CacheOutcome::Hit
+        | CacheOutcome::MissNotCacheable
+        | CacheOutcome::MissStored
+        | CacheOutcome::NoCache => {}
+    }
+}
+
+/// Records whether a cache-first MARS request was answered from the HTTP
+/// cache, in `ads_client.cache_hit_rate`.
+pub(crate) fn record_cache_hit(hit: bool) {
+    glean(|| {
+        ads_client::cache_hit_rate.add_to_denominator(1);
+        if hit {
+            ads_client::cache_hit_rate.add_to_numerator(1);
+        }
+    });
+}
+
+/// Runs an ad request, recording how long the caller waited in
+/// `ads_client.request_duration_ohttp` or `ads_client.request_duration_direct`.
+pub(crate) fn time_ad_request<T>(ohttp: bool, request: impl FnOnce() -> T) -> T {
+    let duration = if ohttp {
+        &ads_client::request_duration_ohttp
+    } else {
+        &ads_client::request_duration_direct
+    };
+    let mut timer = None;
+    glean(|| timer = Some(duration.start()));
+    let result = request();
+    if let Some(timer) = timer {
+        glean(|| duration.stop_and_accumulate(timer));
+    }
+    result
+}
+
+/// Runs one recording into the generated metrics. glean-sym panics when it
+/// can't load the app's Glean, so after a panic the process stops recording
+/// them, and the operation being described still goes through.
+fn glean(record: impl FnOnce()) {
+    static BROKEN: AtomicBool = AtomicBool::new(false);
+    if BROKEN.load(Ordering::Relaxed) {
+        return;
+    }
+    if catch_unwind(AssertUnwindSafe(record)).is_err() {
+        BROKEN.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Records an ad item we skipped, because it did not deserialize or is not
 /// the kind of ad asked for, against `ads_client.deserialization_error`.
-pub fn record_invalid_ad_item(error: &impl Display) {
+pub(crate) fn record_invalid_ad_item(error: &impl SkippedAd) {
     backend::deserialization_error(
         DeserializationErrorLabel::InvalidAdItem.as_str(),
         error.to_string(),
     );
+    if let Some(event) = error.error_event() {
+        event.record(None);
+    }
 }
 
 #[cfg(test)]

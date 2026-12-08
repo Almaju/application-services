@@ -22,6 +22,10 @@
 
 - Upgraded Kotlin from 2.4.21 to 2.5.0.
 
+### Ads-Client
+
+- New metrics recorded directly from Rust through metrics-support, with glean-sym on Android and iOS and Firefox-on-Glean on Desktop: success rates for ad requests, clicks and impressions, a hit rate for cache-first requests, request durations with and without OHTTP, and `expected_error` and `unexpected_error` events. The existing metrics, recorded through `MozAdsTelemetry`, are unchanged.
+
 ### Autofill
 
 - Credit cards can store an optional label (a user-chosen nickname), kept as plain text: `cc_label` on `UpdatableCreditCardFields`, `CreditCard` and `CreditCardCandidate` (defaults to none). On update, a `None` label keeps the stored one and `Some("")` clears it. A v7 schema upgrade adds the column; existing rows have no label. The label syncs as a new optional `cc-label` payload field; older clients round-trip it through the mirror's unknown-fields handling. The change is additive and does not break Kotlin or Swift consumers.
