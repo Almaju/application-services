@@ -6,7 +6,7 @@ apply from: "$appServicesRootDir/build-scripts/component-common.gradle"
 
 ext {
     gleanNamespace = "mozilla.telemetry.glean"
-    gleanYamlFiles = ["${project.projectDir}/../metrics.yaml"]
+    gleanYamlFiles = ["${project.projectDir}/../callback_metrics.yaml"]
 }
 apply plugin: "org.mozilla.telemetry.glean-gradle-plugin"
 

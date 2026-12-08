@@ -18,12 +18,19 @@
 //! glean-sym means swapping that backend for one that talks to the generated
 //! metrics, and none of the recording sites have to change.
 //!
+//! The success rates in `metrics.yaml` already skip the callback: they are
+//! recorded through the bindings metrics-support generates, with glean-sym on
+//! Android and iOS and Firefox-on-Glean on Desktop. The other metrics stay on
+//! the callback, since glean-sym has no labeled metric types.
+//!
 //! Every function here is infallible and silent by design. Telemetry must never
 //! change the outcome of the operation it is describing.
 //!
 //! [`glean-sym`]: https://github.com/mozilla/glean/tree/main/glean-core/glean-sym
 
 use std::fmt::Display;
+
+use metrics_support::ads_client;
 
 use crate::http_cache::{CacheOutcome, HttpCacheError};
 
@@ -46,6 +53,20 @@ pub enum ClientOperation {
 }
 
 impl ClientOperation {
+    /// Counts one call of this operation in its success rate, if it has one.
+    fn count_in_success_rate(self, succeeded: bool) {
+        let rate = match self {
+            Self::RecordClick => &ads_client::click_success_rate,
+            Self::RecordImpression => &ads_client::impression_success_rate,
+            Self::RequestAds => &ads_client::request_success_rate,
+            Self::New | Self::ReportAd => return,
+        };
+        rate.add_to_denominator(1);
+        if succeeded {
+            rate.add_to_numerator(1);
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::New => "new",
@@ -133,6 +154,7 @@ impl HttpCacheOutcomeLabel {
 /// Records an attempted operation against `ads_client.client_operation_total`.
 pub fn record_client_operation(operation: ClientOperation) {
     backend::client_operation_total(operation.label());
+    operation.count_in_success_rate(true);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
@@ -141,6 +163,7 @@ pub fn record_client_operation(operation: ClientOperation) {
 /// Errors are recorded here even when they are also propagated to the consumer.
 pub fn record_client_error(operation: ClientOperation, error: &impl Display) {
     backend::client_error(operation.label(), error.to_string());
+    operation.count_in_success_rate(false);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
