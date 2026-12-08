@@ -379,7 +379,7 @@ impl AdsClientInner {
         self.client.shutdown_db();
     }
 
-    fn request_ads(
+    fn fetch_ads(
         &self,
         placements: Vec<AdPlacementRequest>,
         flags: AdRequestFlags,
@@ -406,6 +406,20 @@ impl AdsClientInner {
         )?;
         response.enrich_callbacks(&request_hash);
         Ok(response)
+    }
+
+    fn request_ads(
+        &self,
+        placements: Vec<AdPlacementRequest>,
+        flags: AdRequestFlags,
+        options: Option<CachePolicy>,
+        ohttp: bool,
+        blocks: Vec<String>,
+        relevance: AdRequestRelevance,
+    ) -> Result<AdResponse, RequestAdsError> {
+        telemetry::time_ad_request(ohttp, || {
+            self.fetch_ads(placements, flags, options, ohttp, blocks, relevance)
+        })
     }
 }
 
