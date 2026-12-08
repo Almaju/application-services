@@ -165,7 +165,6 @@ impl AdsClientInner {
             Box::new(DefaultContextIdCallback),
         );
 
-        telemetry::record_client_operation(ClientOperation::New);
         Self {
             #[cfg(feature = "stateful")]
             ads_store: Arc::new(ads_store),
@@ -253,9 +252,6 @@ impl AdsClientInner {
             .report_ad(report_url, reason, ohttp)
             .inspect_err(|e| {
                 telemetry::record_client_error(ClientOperation::ReportAd, e);
-            })
-            .inspect(|_| {
-                telemetry::record_client_operation(ClientOperation::ReportAd);
             })
     }
 

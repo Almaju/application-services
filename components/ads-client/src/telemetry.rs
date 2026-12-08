@@ -34,11 +34,9 @@ pub(crate) use backend::test_lock;
 pub use backend::Telemetry;
 pub(crate) use backend::{install, uninstall};
 
-/// A client operation, as labeled by `ads_client.client_operation_total` and
-/// `ads_client.client_error`.
+/// A client operation, as the `operation` of `ads_client.error`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClientOperation {
-    New,
     RecordClick,
     RecordImpression,
     ReportAd,
@@ -46,9 +44,18 @@ pub enum ClientOperation {
 }
 
 impl ClientOperation {
+    /// Counts one call of this operation in its success rate, if it has one.
+    fn count(self, succeeded: bool) {
+        match self {
+            Self::RecordClick => backend::click_success_rate(succeeded),
+            Self::RecordImpression => backend::impression_success_rate(succeeded),
+            Self::RequestAds => backend::request_success_rate(succeeded),
+            Self::ReportAd => {}
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
-            Self::New => "new",
             Self::RecordClick => "record_click",
             Self::RecordImpression => "record_impression",
             Self::ReportAd => "report_ad",
@@ -57,15 +64,13 @@ impl ClientOperation {
     }
 }
 
-/// A label of `ads_client.build_cache_error`.
+/// A `kind` of `ads_client.error`, for a cache or store that could not be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildCacheErrorLabel {
     DatabaseError,
     EmptyDbPath,
     InvalidMaxSize,
     InvalidTtl,
-    // TODO: these are not in `metrics.yaml`, so Glean records them as
-    // `__other__`. Give the ads store its own metric.
     #[cfg(feature = "stateful")]
     StoreDatabaseError,
     #[cfg(feature = "stateful")]
@@ -87,7 +92,7 @@ impl BuildCacheErrorLabel {
     }
 }
 
-/// A label of `ads_client.deserialization_error`.
+/// A `kind` of `ads_client.error`, for a MARS response we skipped part of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeserializationErrorLabel {
     InvalidAdItem,
@@ -101,7 +106,7 @@ impl DeserializationErrorLabel {
     }
 }
 
-/// A label of `ads_client.http_cache_outcome`.
+/// An `outcome` of `ads_client.http_cache_outcome`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HttpCacheOutcomeLabel {
     CleanupFailed,
@@ -130,22 +135,22 @@ impl HttpCacheOutcomeLabel {
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
-/// Records an attempted operation against `ads_client.client_operation_total`.
+/// Records a successful operation in its success rate.
 pub fn record_client_operation(operation: ClientOperation) {
-    backend::client_operation_total(operation.label());
+    operation.count(true);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
-/// Records a failed operation against `ads_client.client_error`.
+/// Records a failed operation in its success rate and as an `ads_client.error`.
 ///
 /// Errors are recorded here even when they are also propagated to the consumer.
 pub fn record_client_error(operation: ClientOperation, error: &impl Display) {
-    backend::client_error(operation.label(), error.to_string());
+    operation.count(false);
+    backend::error(Some(operation.label()), None, error.to_string());
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
-/// Records a failure to build the HTTP cache against
-/// `ads_client.build_cache_error`.
+/// Records a failure to build the HTTP cache as an `ads_client.error`.
 pub fn record_build_cache_error(error: &HttpCacheError) {
     let label = match error {
         HttpCacheError::Database(_) | HttpCacheError::DatabaseMemory(_) => {
@@ -171,12 +176,11 @@ pub fn record_build_cache_error(error: &HttpCacheError) {
         | HttpCacheError::InvalidMaxSize { .. }
         | HttpCacheError::InvalidTtl { .. } => error.to_string(),
     };
-    backend::build_cache_error(label.as_str(), value);
+    backend::error(None, Some(label.as_str()), value);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
-/// Records a failure to build the ads store against
-/// `ads_client.build_cache_error`.
+/// Records a failure to build the ads store as an `ads_client.error`.
 #[cfg(feature = "stateful")]
 pub fn record_ads_store_error(error: &crate::ads_store::AdsStoreError) {
     // By design: telemetry owns every label, even though the ads store
@@ -204,7 +208,7 @@ pub fn record_ads_store_error(error: &crate::ads_store::AdsStoreError) {
         | AdsStoreError::EmptyDbPath => error.to_string(),
     };
 
-    backend::build_cache_error(label.as_str(), value);
+    backend::error(None, Some(label.as_str()), value);
 }
 
 // By design: a free function, so recording a metric is one call from anywhere.
@@ -225,10 +229,11 @@ pub fn record_http_cache_outcome(outcome: &CacheOutcome) {
 }
 
 /// Records an ad item we skipped, because it did not deserialize or is not
-/// the kind of ad asked for, against `ads_client.deserialization_error`.
+/// the kind of ad asked for, as an `ads_client.error`.
 pub fn record_invalid_ad_item(error: &impl Display) {
-    backend::deserialization_error(
-        DeserializationErrorLabel::InvalidAdItem.as_str(),
+    backend::error(
+        None,
+        Some(DeserializationErrorLabel::InvalidAdItem.as_str()),
         error.to_string(),
     );
 }
@@ -259,11 +264,14 @@ mod test {
         record_build_cache_error(&error_without_message);
         record_build_cache_error(&error_with_message);
 
-        let records_lock = recording.build_cache_errors.lock();
-        let records = records_lock.get("database_error").unwrap();
-        assert_ne!(records[0], records[1]);
-        assert!(records[0].contains(&error_code.to_string()));
-        assert!(records[1].contains(&error_code.to_string()));
+        let errors = recording.errors.lock();
+        let records: Vec<_> = errors
+            .iter()
+            .filter(|error| error.kind.as_deref() == Some("database_error"))
+            .collect();
+        assert_ne!(records[0].detail, records[1].detail);
+        assert!(records[0].detail.contains(&error_code.to_string()));
+        assert!(records[1].detail.contains(&error_code.to_string()));
 
         // tear down test telemetry, locks drops out of scope
         backend::uninstall();

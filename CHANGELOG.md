@@ -4,6 +4,10 @@
 
 ## ⚠️ Breaking Changes ⚠️
 
+### Ads-Client
+
+- The five labeled metrics are replaced by `request_success_rate`, `click_success_rate` and `impression_success_rate`, and by `error` and `http_cache_outcome` events. `MozAdsTelemetry`'s methods change to match: `recordClickSuccessRate`, `recordError`, `recordHttpCacheOutcome`, `recordImpressionSuccessRate` and `recordRequestSuccessRate`. Android's `AdsClientTelemetry` is updated; Desktop and iOS implementations need the same change.
+
 ### Firefox Accounts
 - `check_authorization_status` can now return the `AuthorizationStatus::Deleted` variant, which
   indicates the account is deleted.  This is technically a breaking change, but no consumers

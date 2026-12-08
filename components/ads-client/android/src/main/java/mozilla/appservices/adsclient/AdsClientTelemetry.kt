@@ -5,6 +5,7 @@
 package mozilla.appservices.adsclient
 
 import mozilla.appservices.adsclient.MozAdsTelemetry
+import mozilla.telemetry.glean.private.RateMetricType
 import org.mozilla.appservices.adsclient.GleanMetrics.AdsClient
 
 /**
@@ -12,23 +13,30 @@ import org.mozilla.appservices.adsclient.GleanMetrics.AdsClient
  * callbacks used to emit telemetry events to Glean.
  */
 class AdsClientTelemetry : MozAdsTelemetry {
-    override fun recordBuildCacheError(label: String, value: String) {
-        AdsClient.buildCacheError[label].set(value)
+    override fun recordClickSuccessRate(succeeded: Boolean) {
+        count(AdsClient.clickSuccessRate, succeeded)
     }
 
-    override fun recordClientError(label: String, value: String) {
-        AdsClient.clientError[label].set(value)
+    override fun recordError(operation: String?, kind: String?, detail: String) {
+        AdsClient.error.record(AdsClient.ErrorExtra(detail = detail, kind = kind, operation = operation))
     }
 
-    override fun recordClientOperationTotal(label: String) {
-        AdsClient.clientOperationTotal[label].add()
+    override fun recordHttpCacheOutcome(outcome: String, detail: String) {
+        AdsClient.httpCacheOutcome.record(AdsClient.HttpCacheOutcomeExtra(detail = detail, outcome = outcome))
     }
 
-    override fun recordDeserializationError(label: String, value: String) {
-        AdsClient.deserializationError[label].set(value)
+    override fun recordImpressionSuccessRate(succeeded: Boolean) {
+        count(AdsClient.impressionSuccessRate, succeeded)
     }
 
-    override fun recordHttpCacheOutcome(label: String, value: String) {
-        AdsClient.httpCacheOutcome[label].set(value)
+    override fun recordRequestSuccessRate(succeeded: Boolean) {
+        count(AdsClient.requestSuccessRate, succeeded)
+    }
+
+    private fun count(rate: RateMetricType, succeeded: Boolean) {
+        if (succeeded) {
+            rate.addToNumerator(1)
+        }
+        rate.addToDenominator(1)
     }
 }

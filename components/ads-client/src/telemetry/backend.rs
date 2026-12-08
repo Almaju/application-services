@@ -26,11 +26,11 @@ use crate::bytesize::ByteSize;
 
 /// Receives the ads client's metrics.
 pub trait Telemetry: Send + Sync {
-    fn record_build_cache_error(&self, label: &str, value: String);
-    fn record_client_error(&self, label: &str, value: String);
-    fn record_client_operation_total(&self, label: &str);
-    fn record_deserialization_error(&self, label: &str, value: String);
-    fn record_http_cache_outcome(&self, label: &str, value: String);
+    fn record_click_success_rate(&self, succeeded: bool);
+    fn record_error(&self, operation: Option<&str>, kind: Option<&str>, detail: String);
+    fn record_http_cache_outcome(&self, outcome: &str, detail: String);
+    fn record_impression_success_rate(&self, succeeded: bool);
+    fn record_request_success_rate(&self, succeeded: bool);
 }
 
 // By design: telemetry is a process-wide singleton, as it will be with glean-sym.
@@ -80,24 +80,24 @@ fn fit(mut value: String) -> String {
     value
 }
 
-pub(super) fn build_cache_error(label: &str, value: String) {
-    with_callback(|cb| cb.record_build_cache_error(label, fit(value)));
+pub(super) fn click_success_rate(succeeded: bool) {
+    with_callback(|cb| cb.record_click_success_rate(succeeded));
 }
 
-pub(super) fn client_error(label: &str, value: String) {
-    with_callback(|cb| cb.record_client_error(label, fit(value)));
+pub(super) fn error(operation: Option<&str>, kind: Option<&str>, detail: String) {
+    with_callback(|cb| cb.record_error(operation, kind, fit(detail)));
 }
 
-pub(super) fn client_operation_total(label: &str) {
-    with_callback(|cb| cb.record_client_operation_total(label));
+pub(super) fn http_cache_outcome(outcome: &str, detail: String) {
+    with_callback(|cb| cb.record_http_cache_outcome(outcome, fit(detail)));
 }
 
-pub(super) fn deserialization_error(label: &str, value: String) {
-    with_callback(|cb| cb.record_deserialization_error(label, fit(value)));
+pub(super) fn impression_success_rate(succeeded: bool) {
+    with_callback(|cb| cb.record_impression_success_rate(succeeded));
 }
 
-pub(super) fn http_cache_outcome(label: &str, value: String) {
-    with_callback(|cb| cb.record_http_cache_outcome(label, fit(value)));
+pub(super) fn request_success_rate(succeeded: bool) {
+    with_callback(|cb| cb.record_request_success_rate(succeeded));
 }
 
 /// Serializes tests that install a callback, since they all share the one
@@ -108,59 +108,49 @@ pub fn test_lock() -> parking_lot::MutexGuard<'static, ()> {
     LOCK.lock()
 }
 
+/// An `ads_client.error` a test recorded.
+#[cfg(test)]
+pub struct RecordedError {
+    pub detail: String,
+    pub kind: Option<String>,
+    pub operation: Option<String>,
+}
+
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub struct RecordingTelemetry {
-    pub build_cache_errors: Arc<Mutex<HashMap<String, Vec<String>>>>,
-    pub client_errors: Arc<Mutex<HashMap<String, Vec<String>>>>,
-    pub client_operation_totals: Arc<Mutex<HashMap<String, u32>>>,
-    pub deserialization_errors: Arc<Mutex<HashMap<String, Vec<String>>>>,
+    pub errors: Arc<Mutex<Vec<RecordedError>>>,
     pub http_cache_outcomes: Arc<Mutex<HashMap<String, Vec<String>>>>,
+    pub request_successes: Arc<Mutex<Vec<bool>>>,
 }
 
 #[cfg(test)]
 impl Telemetry for RecordingTelemetry {
-    fn record_build_cache_error(&self, label: &str, value: String) {
-        self.build_cache_errors
-            .lock()
-            .entry(label.to_string())
-            .or_default()
-            .push(value);
+    fn record_click_success_rate(&self, _succeeded: bool) {}
+    fn record_error(&self, operation: Option<&str>, kind: Option<&str>, detail: String) {
+        self.errors.lock().push(RecordedError {
+            detail,
+            kind: kind.map(str::to_string),
+            operation: operation.map(str::to_string),
+        });
     }
-    fn record_client_error(&self, label: &str, value: String) {
-        self.client_errors
-            .lock()
-            .entry(label.to_string())
-            .or_default()
-            .push(value);
-    }
-    fn record_client_operation_total(&self, label: &str) {
-        *self
-            .client_operation_totals
-            .lock()
-            .entry(label.to_string())
-            .or_default() += 1;
-    }
-    fn record_deserialization_error(&self, label: &str, value: String) {
-        self.deserialization_errors
-            .lock()
-            .entry(label.to_string())
-            .or_default()
-            .push(value);
-    }
-    fn record_http_cache_outcome(&self, label: &str, value: String) {
+    fn record_http_cache_outcome(&self, outcome: &str, detail: String) {
         self.http_cache_outcomes
             .lock()
-            .entry(label.to_string())
+            .entry(outcome.to_string())
             .or_default()
-            .push(value);
+            .push(detail);
+    }
+    fn record_impression_success_rate(&self, _succeeded: bool) {}
+    fn record_request_success_rate(&self, succeeded: bool) {
+        self.request_successes.lock().push(succeeded);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::telemetry::{record_client_operation, ClientOperation};
+    use crate::telemetry::{record_client_error, record_client_operation, ClientOperation};
 
     #[test]
     fn test_fit_cuts_on_a_char_boundary() {
@@ -177,17 +167,17 @@ mod tests {
         let recording = RecordingTelemetry::default();
         install(recording.clone());
 
-        record_client_operation(ClientOperation::ReportAd);
+        record_client_operation(ClientOperation::RequestAds);
+        record_client_error(ClientOperation::RequestAds, &"boom");
         // Other tests may record concurrently, so only look for ours.
-        assert!(recording
-            .client_operation_totals
-            .lock()
-            .keys()
-            .any(|label| label == "report_ad"));
+        assert!(recording.request_successes.lock().contains(&true));
+        assert!(recording.errors.lock().iter().any(|error| {
+            error.operation.as_deref() == Some("request_ads") && error.detail == "boom"
+        }));
 
         uninstall();
-        recording.client_operation_totals.lock().clear();
-        record_client_operation(ClientOperation::ReportAd);
-        assert!(recording.client_operation_totals.lock().is_empty());
+        recording.request_successes.lock().clear();
+        record_client_operation(ClientOperation::RequestAds);
+        assert!(recording.request_successes.lock().is_empty());
     }
 }
