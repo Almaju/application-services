@@ -768,27 +768,35 @@ To get the client's metrics, give the builder an implementation of `MozAdsTeleme
 
 ```kotlin
 import mozilla.appservices.adsclient.MozAdsTelemetry
+import mozilla.telemetry.glean.private.RateMetricType
 import org.mozilla.appservices.ads_client.GleanMetrics.AdsClient
 
 class AdsClientTelemetry : MozAdsTelemetry {
-    override fun recordBuildCacheError(label: String, value: String) {
-        AdsClient.buildCacheError[label].set(value)
+    override fun recordClickSuccessRate(succeeded: Boolean) {
+        count(AdsClient.clickSuccessRate, succeeded)
     }
 
-    override fun recordClientError(label: String, value: String) {
-        AdsClient.clientError[label].set(value)
+    override fun recordError(operation: String?, kind: String?, detail: String) {
+        AdsClient.error.record(AdsClient.ErrorExtra(detail = detail, kind = kind, operation = operation))
     }
 
-    override fun recordClientOperationTotal(label: String) {
-        AdsClient.clientOperationTotal[label].add()
+    override fun recordHttpCacheOutcome(outcome: String, detail: String) {
+        AdsClient.httpCacheOutcome.record(AdsClient.HttpCacheOutcomeExtra(detail = detail, outcome = outcome))
     }
 
-    override fun recordDeserializationError(label: String, value: String) {
-        AdsClient.deserializationError[label].set(value)
+    override fun recordImpressionSuccessRate(succeeded: Boolean) {
+        count(AdsClient.impressionSuccessRate, succeeded)
     }
 
-    override fun recordHttpCacheOutcome(label: String, value: String) {
-        AdsClient.httpCacheOutcome[label].set(value)
+    override fun recordRequestSuccessRate(succeeded: Boolean) {
+        count(AdsClient.requestSuccessRate, succeeded)
+    }
+
+    private fun count(rate: RateMetricType, succeeded: Boolean) {
+        if (succeeded) {
+            rate.addToNumerator(1)
+        }
+        rate.addToDenominator(1)
     }
 }
 ```
@@ -798,47 +806,54 @@ import MozillaRustComponents
 import Glean
 
 public final class AdsClientTelemetry: MozAdsTelemetry {
-    public func recordBuildCacheError(label: String, value: String) {
-        AdsClientMetrics.buildCacheError[label].set(value)
+    public func recordClickSuccessRate(succeeded: Bool) {
+        count(AdsClientMetrics.clickSuccessRate, succeeded)
     }
 
-    public func recordClientError(label: String, value: String) {
-        AdsClientMetrics.clientError[label].set(value)
+    public func recordError(operation: String?, kind: String?, detail: String) {
+        AdsClientMetrics.error.record(AdsClientMetrics.ErrorExtra(detail: detail, kind: kind, operation: operation))
     }
 
-    public func recordClientOperationTotal(label: String) {
-        AdsClientMetrics.clientOperationTotal[label].add()
+    public func recordHttpCacheOutcome(outcome: String, detail: String) {
+        AdsClientMetrics.httpCacheOutcome.record(AdsClientMetrics.HttpCacheOutcomeExtra(detail: detail, outcome: outcome))
     }
 
-    public func recordDeserializationError(label: String, value: String) {
-        AdsClientMetrics.deserializationError[label].set(value)
+    public func recordImpressionSuccessRate(succeeded: Bool) {
+        count(AdsClientMetrics.impressionSuccessRate, succeeded)
     }
 
-    public func recordHttpCacheOutcome(label: String, value: String) {
-        AdsClientMetrics.httpCacheOutcome[label].set(value)
+    public func recordRequestSuccessRate(succeeded: Bool) {
+        count(AdsClientMetrics.requestSuccessRate, succeeded)
+    }
+
+    private func count(_ rate: RateMetricType, _ succeeded: Bool) {
+        if succeeded {
+            rate.addToNumerator(1)
+        }
+        rate.addToDenominator(1)
     }
 }
 ```
 
 ```javascript
 class AdsClientTelemetry {
-    recordBuildCacheError(label, value) {
+    recordClickSuccessRate(succeeded) {
         // Bind to your telemetry system
     }
 
-    recordClientError(label, value) {
+    recordError(operation, kind, detail) {
         // Bind to your telemetry system
     }
 
-    recordClientOperationTotal(label) {
+    recordHttpCacheOutcome(outcome, detail) {
         // Bind to your telemetry system
     }
 
-    recordDeserializationError(label, value) {
+    recordImpressionSuccessRate(succeeded) {
         // Bind to your telemetry system
     }
 
-    recordHttpCacheOutcome(label, value) {
+    recordRequestSuccessRate(succeeded) {
         // Bind to your telemetry system
     }
 }
@@ -849,32 +864,32 @@ class AdsClientTelemetry {
 
 ```kotlin
 interface MozAdsTelemetry {
-    fun recordBuildCacheError(label: String, value: String)
-    fun recordClientError(label: String, value: String)
-    fun recordClientOperationTotal(label: String)
-    fun recordDeserializationError(label: String, value: String)
-    fun recordHttpCacheOutcome(label: String, value: String)
+    fun recordClickSuccessRate(succeeded: Boolean)
+    fun recordError(operation: String?, kind: String?, detail: String)
+    fun recordHttpCacheOutcome(outcome: String, detail: String)
+    fun recordImpressionSuccessRate(succeeded: Boolean)
+    fun recordRequestSuccessRate(succeeded: Boolean)
 }
 ```
 
 ```swift
 protocol MozAdsTelemetry {
-    func recordBuildCacheError(label: String, value: String)
-    func recordClientError(label: String, value: String)
-    func recordClientOperationTotal(label: String)
-    func recordDeserializationError(label: String, value: String)
-    func recordHttpCacheOutcome(label: String, value: String)
+    func recordClickSuccessRate(succeeded: Bool)
+    func recordError(operation: String?, kind: String?, detail: String)
+    func recordHttpCacheOutcome(outcome: String, detail: String)
+    func recordImpressionSuccessRate(succeeded: Bool)
+    func recordRequestSuccessRate(succeeded: Bool)
 }
 ```
 
 ```javascript
 /**
  * @typedef {Object} MozAdsTelemetry
- * @property {function(string, string): void} recordBuildCacheError
- * @property {function(string, string): void} recordClientError
- * @property {function(string): void} recordClientOperationTotal
- * @property {function(string, string): void} recordDeserializationError
+ * @property {function(boolean): void} recordClickSuccessRate
+ * @property {function(?string, ?string, string): void} recordError
  * @property {function(string, string): void} recordHttpCacheOutcome
+ * @property {function(boolean): void} recordImpressionSuccessRate
+ * @property {function(boolean): void} recordRequestSuccessRate
  */
 ```
 

@@ -633,13 +633,15 @@ mod tests {
     struct RecordingTelemetry(Arc<Mutex<Vec<(String, String)>>>);
 
     impl Telemetry for RecordingTelemetry {
-        fn record_build_cache_error(&self, _label: &str, _value: String) {}
-        fn record_client_error(&self, _label: &str, _value: String) {}
-        fn record_client_operation_total(&self, _label: &str) {}
-        fn record_deserialization_error(&self, label: &str, value: String) {
-            self.0.lock().push((label.to_string(), value));
+        fn record_click_success_rate(&self, _succeeded: bool) {}
+        fn record_error(&self, _operation: Option<&str>, kind: Option<&str>, detail: String) {
+            self.0
+                .lock()
+                .push((kind.unwrap_or_default().to_string(), detail));
         }
-        fn record_http_cache_outcome(&self, _label: &str, _value: String) {}
+        fn record_http_cache_outcome(&self, _outcome: &str, _detail: String) {}
+        fn record_impression_success_rate(&self, _succeeded: bool) {}
+        fn record_request_success_rate(&self, _succeeded: bool) {}
     }
 
     #[test]

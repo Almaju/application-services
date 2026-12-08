@@ -41,11 +41,11 @@ pub fn memory_ads_store() -> AdsStore {
 pub struct NoopMozAdsTelemetry;
 
 impl MozAdsTelemetry for NoopMozAdsTelemetry {
-    fn record_build_cache_error(&self, _label: String, _value: String) {}
-    fn record_client_error(&self, _label: String, _value: String) {}
-    fn record_client_operation_total(&self, _label: String) {}
-    fn record_deserialization_error(&self, _label: String, _value: String) {}
-    fn record_http_cache_outcome(&self, _label: String, _value: String) {}
+    fn record_click_success_rate(&self, _succeeded: bool) {}
+    fn record_error(&self, _operation: Option<String>, _kind: Option<String>, _detail: String) {}
+    fn record_http_cache_outcome(&self, _outcome: String, _detail: String) {}
+    fn record_impression_success_rate(&self, _succeeded: bool) {}
+    fn record_request_success_rate(&self, _succeeded: bool) {}
 }
 
 #[cfg(feature = "stateful")]
