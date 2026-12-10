@@ -61,6 +61,7 @@ impl ClientOperation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildCacheErrorLabel {
     DatabaseError,
+    DatabaseMemoryError,
     EmptyDbPath,
     InvalidMaxSize,
     InvalidTtl,
@@ -76,6 +77,7 @@ impl BuildCacheErrorLabel {
     fn as_str(self) -> &'static str {
         match self {
             Self::DatabaseError => "database_error",
+            Self::DatabaseMemoryError => "database_memory_error",
             Self::EmptyDbPath => "empty_db_path",
             Self::InvalidMaxSize => "invalid_max_size",
             Self::InvalidTtl => "invalid_ttl",
@@ -148,9 +150,8 @@ pub fn record_client_error(operation: ClientOperation, error: &impl Display) {
 /// `ads_client.build_cache_error`.
 pub fn record_build_cache_error(error: &HttpCacheError) {
     let label = match error {
-        HttpCacheError::Database(_) | HttpCacheError::DatabaseMemory(_) => {
-            BuildCacheErrorLabel::DatabaseError
-        }
+        HttpCacheError::Database(_) => BuildCacheErrorLabel::DatabaseError,
+        HttpCacheError::DatabaseMemory(_) => BuildCacheErrorLabel::DatabaseMemoryError,
         HttpCacheError::EmptyDbPath => BuildCacheErrorLabel::EmptyDbPath,
         HttpCacheError::InvalidMaxSize { .. } => BuildCacheErrorLabel::InvalidMaxSize,
         HttpCacheError::InvalidTtl { .. } => BuildCacheErrorLabel::InvalidTtl,
@@ -184,9 +185,8 @@ pub fn record_ads_store_error(error: &crate::ads_store::AdsStoreError) {
     use crate::ads_store::AdsStoreError;
 
     let label = match error {
-        AdsStoreError::Database(_) | AdsStoreError::DatabaseMemory(_) => {
-            BuildCacheErrorLabel::DatabaseError
-        }
+        AdsStoreError::Database(_) => BuildCacheErrorLabel::DatabaseError,
+        AdsStoreError::DatabaseMemory(_) => BuildCacheErrorLabel::DatabaseMemoryError,
         AdsStoreError::EmptyDbPath => BuildCacheErrorLabel::StoreEmptyDbPath,
     };
     let value = match error {
@@ -237,6 +237,13 @@ pub fn record_invalid_ad_item(error: &impl Display) {
 mod test {
     use super::*;
 
+    fn cant_open_error() -> sql_support::open_database::Error {
+        sql_support::open_database::Error::SqlError(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+            None,
+        ))
+    }
+
     #[test]
     fn test_record_build_cache_error_includes_extended_sqlite_error_code() {
         // lock and set up test telemetry
@@ -266,6 +273,41 @@ mod test {
         assert!(records[1].contains(&error_code.to_string()));
 
         // tear down test telemetry, locks drops out of scope
+        backend::uninstall();
+    }
+
+    #[test]
+    fn test_record_build_cache_error_labels_memory_database_apart() {
+        let _test_lock = backend::test_lock();
+        let recording = backend::RecordingTelemetry::default();
+        backend::install(recording.clone());
+
+        record_build_cache_error(&HttpCacheError::Database(cant_open_error()));
+        record_build_cache_error(&HttpCacheError::DatabaseMemory(cant_open_error()));
+
+        let records = recording.build_cache_errors.lock();
+        assert_eq!(records["database_error"].len(), 1);
+        assert_eq!(records["database_memory_error"].len(), 1);
+
+        backend::uninstall();
+    }
+
+    #[cfg(feature = "stateful")]
+    #[test]
+    fn test_record_ads_store_error_labels_memory_database_apart() {
+        use crate::ads_store::AdsStoreError;
+
+        let _test_lock = backend::test_lock();
+        let recording = backend::RecordingTelemetry::default();
+        backend::install(recording.clone());
+
+        record_ads_store_error(&AdsStoreError::Database(cant_open_error()));
+        record_ads_store_error(&AdsStoreError::DatabaseMemory(cant_open_error()));
+
+        let records = recording.build_cache_errors.lock();
+        assert_eq!(records["database_error"].len(), 1);
+        assert_eq!(records["database_memory_error"].len(), 1);
+
         backend::uninstall();
     }
 }

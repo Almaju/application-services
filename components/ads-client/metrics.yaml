@@ -16,6 +16,7 @@ ads_client:
     labels:
       - builder_error
       - database_error
+      - database_memory_error
       - empty_db_path
       - invalid_max_size
       - invalid_ttl
